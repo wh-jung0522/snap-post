@@ -21,7 +21,7 @@
 body { margin: 0 auto; max-width: 480px; background: var(--bg); color: var(--fg); font: 17px/1.5 -apple-system, "Apple SD Gothic Neo", sans-serif;
   padding: calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-legend, label.t { display: block; font-weight: 600; margin: 22px 0 8px; padding: 0; }
+legend, label.t { display: block; font-weight: 600; margin: 0; padding: 22px 0 8px; }
 small { color: var(--sub); font-weight: 400; }
 input[type=text], input[type=password], textarea { width: 100%; font: inherit; color: inherit; background: var(--soft); border: 0; border-radius: 12px; padding: 14px; }
 textarea { min-height: 92px; resize: vertical; }
@@ -175,6 +175,7 @@ async function send() {
   await tries(() => call({ action: "finish", name, count: list.length, ...meta }));
 }
 
+$("form").oninput = () => say("");
 $("form").onsubmit = async (e) => {
   e.preventDefault();
   if (!$("lock").hidden) { key = $("key").value.trim(); store.set("snap-key", key); }
