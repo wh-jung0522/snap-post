@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>블로그 올리기</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://ybyfjeybeogmnjlptzuh.supabase.co; img-src 'self' blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="블로그 올리기">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<!-- manifest를 넣지 않는다. 홈 화면 아이콘이 # 뒤 암호까지 든 지금 주소를 그대로 열어야 한다. -->
+<style>
+:root { color-scheme: light dark; --bg: #fff; --fg: #1b1b1b; --soft: #f1f1ef; --sub: #666; --go: #c2410c; --star: #d97706; --bad: #b91c1c; }
+@media (prefers-color-scheme: dark) { :root { --bg: #161615; --fg: #f3f3f1; --soft: #2a2a28; --sub: #aaa; --star: #fbbf24; --bad: #fca5a5; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0 auto; max-width: 480px; background: var(--bg); color: var(--fg); font: 17px/1.5 -apple-system, "Apple SD Gothic Neo", sans-serif;
+  padding: calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+legend, label.t { display: block; font-weight: 600; margin: 22px 0 8px; padding: 0; }
+small { color: var(--sub); font-weight: 400; }
+input[type=text], input[type=password], textarea { width: 100%; font: inherit; color: inherit; background: var(--soft); border: 0; border-radius: 12px; padding: 14px; }
+textarea { min-height: 92px; resize: vertical; }
+button, .pick { font: inherit; font-weight: 600; border: 0; border-radius: 14px; min-height: 56px; width: 100%; cursor: pointer; color: inherit; background: var(--soft); }
+.pick { display: flex; align-items: center; justify-content: center; }
+.go { background: var(--go); color: #fff; margin-top: 26px; min-height: 60px; font-size: 19px; }
+:disabled { opacity: .55; }
+:focus-visible, .pick:focus-within { outline: 3px solid var(--go); outline-offset: 2px; }
+.off { position: absolute; opacity: 0; width: 1px; height: 1px; }
+#thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+#thumbs:empty { display: none; }
+#thumbs button { position: relative; min-height: 0; aspect-ratio: 1; overflow: hidden; border-radius: 10px; padding: 0; }
+#thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#thumbs span { position: absolute; top: 4px; right: 4px; background: #000b; color: #fff; border-radius: 50%; width: 24px; height: 24px; line-height: 24px; font-size: 14px; }
+.stars { display: flex; }
+.stars label { flex: 1; text-align: center; font-size: 42px; line-height: 56px; color: var(--sub); opacity: .45; cursor: pointer; border-radius: 12px; }
+.stars label.on { color: var(--star); opacity: 1; }
+.stars label:focus-within { outline: 3px solid var(--go); }
+#msg { margin: 14px 0 0; text-align: center; min-height: 1.5em; }
+#msg.bad { color: var(--bad); font-weight: 600; }
+progress { width: 100%; margin-top: 14px; accent-color: var(--go); }
+#done { text-align: center; padding-top: 25vh; }
+#done h1 { font-size: 26px; }
+</style>
+</head>
+<body>
+<form id="form">
+  <div id="lock" hidden>
+    <label class="t" for="key">접근 암호</label>
+    <input id="key" type="password" autocomplete="off" autocapitalize="off" autocorrect="off">
+  </div>
+  <fieldset id="fields">
+    <fieldset>
+      <legend>사진 <small id="n"></small></legend>
+      <div id="thumbs"></div>
+      <label class="pick"><span>찍기 · 앨범에서 고르기</span><input id="photos" class="off" type="file" accept="image/*" multiple></label>
+    </fieldset>
+    <fieldset>
+      <legend>별점</legend>
+      <div class="stars" id="stars"></div>
+    </fieldset>
+    <label class="t" for="one_liner">한줄평</label>
+    <input id="one_liner" type="text" maxlength="200" enterkeyhint="done">
+    <label class="t" for="place">가게 이름 <small>선택</small></label>
+    <input id="place" type="text" maxlength="100" enterkeyhint="done">
+    <label class="t" for="note">덧붙일 말 <small>선택 · 좋았던 점, 아쉬운 점</small></label>
+    <textarea id="note" maxlength="2000"></textarea>
+    <button class="go">보내기</button>
+  </fieldset>
+  <progress id="bar" hidden></progress>
+  <p id="msg" role="status"></p>
+</form>
+<div id="done" hidden><h1>보냈습니다</h1><p>맥이 받아서 글과 쇼츠를 만듭니다.</p><button id="again" type="button">하나 더 보내기</button></div>
+<script>
+const API = "https://ybyfjeybeogmnjlptzuh.supabase.co/functions/v1/snap";
+const MAX = 20, MAX_BYTES = 20 * 1024 * 1024;
+const TYPES = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", heic: "image/heic", heif: "image/heif", webp: "image/webp" };
+const TEXT = ["one_liner", "place", "note"];
+const $ = (id) => document.getElementById(id);
+let photos = [], rating = 0;
+
+// 저장이 막힌 브라우저에서도 보내기는 되어야 한다
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} },
+};
+let key = decodeURIComponent(location.hash.slice(1)) || store.get("snap-key") || "";
+store.set("snap-key", key);
+$("lock").hidden = !!key;
+
+function say(text, bad) { $("msg").textContent = text; $("msg").className = bad ? "bad" : ""; }
+const typeOf = (f) => Object.values(TYPES).includes(f.type) ? f.type : TYPES[f.name.split(".").pop().toLowerCase()];
+
+function draw() {
+  $("n").textContent = photos.length ? `${photos.length}장` : `최대 ${MAX}장`;
+  $("thumbs").replaceChildren(...photos.map((p, i) => {
+    const b = document.createElement("button"), img = new Image(), x = document.createElement("span");
+    b.type = "button"; b.ariaLabel = `${i + 1}번째 사진 빼기`; img.src = p.url; img.alt = ""; x.textContent = "✕";
+    b.onclick = () => { URL.revokeObjectURL(p.url); photos.splice(i, 1); draw(); };
+    b.append(img, x);
+    return b;
+  }));
+}
+
+$("photos").onchange = (e) => {
+  const skipped = [];
+  for (const file of e.target.files) {
+    if (!typeOf(file)) skipped.push("사진이 아닌 파일");
+    else if (file.size > MAX_BYTES) skipped.push("20MB가 넘는 사진");
+    else if (photos.length >= MAX) skipped.push(`${MAX}장이 넘는 사진`);
+    else photos.push({ file, url: URL.createObjectURL(file) });
+  }
+  e.target.value = "";
+  say(skipped.length ? `${[...new Set(skipped)].join(", ")}은 뺐습니다` : "", skipped.length);
+  draw();
+};
+
+function setRating(v) {
+  rating = v;
+  document.querySelectorAll(".stars label").forEach((l, i) => l.classList.toggle("on", i < v));
+  document.querySelectorAll(".stars input").forEach((r) => r.checked = +r.value === v);
+}
+for (let v = 1; v <= 5; v++) {
+  const l = document.createElement("label"), r = document.createElement("input");
+  r.type = "radio"; r.name = "rating"; r.value = v; r.className = "off"; r.ariaLabel = `${v}점`;
+  r.onchange = () => { setRating(v); draft(); };
+  l.append(r, "★"); $("stars").append(l);
+}
+
+// 카메라를 여는 동안 페이지가 새로 열려도 쓴 글은 남긴다
+function draft() { store.set("snap-draft", JSON.stringify({ rating, ...Object.fromEntries(TEXT.map((k) => [k, $(k).value])) })); }
+TEXT.forEach((k) => $(k).oninput = draft);
+try { const d = JSON.parse(store.get("snap-draft")); if (d) { setRating(d.rating); TEXT.forEach((k) => $(k).value = d[k] || ""); } } catch {}
+
+async function tries(f) {
+  for (let i = 0; ; i++) {
+    try { return await f(); } catch (e) {
+      if (e.final || i === 2) throw e;
+      await new Promise((r) => setTimeout(r, 1000 * (i + 1)));
+    }
+  }
+}
+const stop = (text, extra) => Object.assign(new Error(text), { final: true, ...extra });
+
+async function call(body) {
+  const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json", "x-key": key }, body: JSON.stringify(body) });
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(out.error || "서버 오류입니다"); e.final = r.status < 500; e.locked = r.status === 401; throw e; }
+  return out;
+}
+
+async function send() {
+  const meta = { rating, ...Object.fromEntries(TEXT.map((k) => [k, $(k).value])) };
+  const list = photos.map((p) => p.file);
+  const { name, uploads } = await tries(() => call({ action: "start", ...meta, files: list.map((f) => ({ type: typeOf(f), size: f.size })) }));
+  let next = 0, sent = 0;
+  $("bar").max = list.length;
+  const show = () => { $("bar").value = sent; say(`사진 보내는 중 ${sent}/${list.length} · 화면을 켜 두세요`); };
+  show();
+  await Promise.all([1, 2, 3].map(async () => {
+    while (next < list.length) {
+      const i = next++;
+      await tries(async () => {
+        const r = await fetch(uploads[i], { method: "PUT", headers: { "Content-Type": typeOf(list[i]) }, body: list[i] });
+        if (!r.ok) throw r.status < 500 ? stop(`${i + 1}번째 사진을 보내지 못했습니다`) : new Error("업로드 실패");
+      });
+      sent++; show();
+    }
+  }));
+  say("마무리하는 중");
+  await tries(() => call({ action: "finish", name, count: list.length, ...meta }));
+}
+
+$("form").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!$("lock").hidden) { key = $("key").value.trim(); store.set("snap-key", key); }
+  if (!key) return say("접근 암호를 넣어 주세요", true);
+  if (!photos.length) return say("사진을 골라 주세요", true);
+  if (!rating) return say("별점을 골라 주세요", true);
+  if (!$("one_liner").value.trim()) { $("one_liner").focus(); return say("한줄평을 써 주세요", true); }
+  $("fields").disabled = true; $("bar").hidden = false; $("bar").removeAttribute("value"); say("보내는 중");
+  const awake = await navigator.wakeLock?.request("screen").catch(() => null);
+  try {
+    await send();
+    photos.forEach((p) => URL.revokeObjectURL(p.url)); photos = [];
+    TEXT.forEach((k) => $(k).value = ""); setRating(0); store.set("snap-draft", ""); draw(); say("");
+    $("lock").hidden = true; $("form").hidden = true; $("done").hidden = false;
+  } catch (err) {
+    if (err.locked) { $("lock").hidden = false; $("key").value = ""; $("key").focus(); }
+    say(err.final || err.locked ? err.message : "보내지 못했습니다. 연결을 확인하고 다시 보내기를 눌러 주세요", true);
+  } finally {
+    awake?.release().catch(() => {});
+    $("fields").disabled = false; $("bar").hidden = true;
+  }
+};
+$("again").onclick = () => { $("done").hidden = true; $("form").hidden = false; scrollTo(0, 0); };
+draw();
+</script>
+</body>
+</html>
